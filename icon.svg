@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Biểu tượng ChainLocker cho màn hình chính. Nguồn của icon-180/192/512.png (vẽ lại PNG khi sửa file này). -->
+  <defs>
+    <linearGradient id="nen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#nen)"/>
+  <path d="M186 238v-50a70 70 0 0 1 140 0v50" fill="none" stroke="#dbeafe" stroke-width="34" stroke-linecap="round"/>
+  <rect x="146" y="226" width="220" height="164" rx="34" fill="#fff"/>
+  <circle cx="256" cy="294" r="24" fill="#1d4ed8"/>
+  <rect x="246" y="300" width="20" height="50" rx="8" fill="#1d4ed8"/>
+</svg>

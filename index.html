@@ -1,18 +1,24 @@
 <!DOCTYPE html>
 <!--
   ChainLocker - trang điều khiển trên điện thoại của chủ máy.
-  Một file duy nhất, không máy chủ, không gửi gì đi đâu: khóa ghép lưu trong trình duyệt (localStorage).
+  Không máy chủ, không gửi gì đi đâu. Khóa ghép lưu trong trình duyệt (localStorage), được MÃ HÓA bằng
+  mã PIN của chủ máy (PBKDF2-SHA256 + AES-GCM): mở trang phải nhập mã PIN mới thấy mã.
   Cách tính mã phải giống hệt src/Otp.cs. Mở trang với #tu-kiem ở cuối địa chỉ để tự kiểm tra.
 -->
 <html lang="vi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2563eb">
+<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ChainLocker">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="referrer" content="no-referrer">
 <title>ChainLocker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 15v-4a6 6 0 0 1 12 0v4' fill='none' stroke='%2364748b' stroke-width='3.4'/%3E%3Crect x='5' y='14' width='22' height='16' rx='3.5' fill='%232563eb'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -25,9 +31,11 @@
             --accent: #60a5fa; --accent-soft: #14213a; --danger: #f87171; --ok: #4ade80; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         padding: env(safe-area-inset-top) 0 calc(24px + env(safe-area-inset-bottom)); }
+         padding: env(safe-area-inset-top) 0 calc(24px + env(safe-area-inset-bottom));
+         -webkit-text-size-adjust: 100%; }
   header { display: flex; align-items: center; gap: 10px; padding: 18px 18px 6px; max-width: 560px; margin: 0 auto; }
   header h1 { font-size: 21px; margin: 0; flex: 1; }
   main { max-width: 560px; margin: 0 auto; padding: 0 14px; }
@@ -35,6 +43,8 @@
            color: var(--ink); padding: 11px 16px; cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   button.danger { color: var(--danger); }
+  button.link { background: none; border: 0; color: var(--accent); padding: 10px 4px; font-size: 15px; }
+  button.wide { width: 100%; }
   button:disabled { opacity: .45; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 12px 0; }
   .name { font-weight: 600; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
@@ -48,13 +58,23 @@
   .empty { text-align: center; color: var(--muted); padding: 40px 12px; }
   .note { color: var(--muted); font-size: 13px; margin: 18px 4px; }
 
+  /* Màn hình khóa / đặt mã PIN */
+  .screen { max-width: 400px; margin: 0 auto; padding: 8vh 22px 0; text-align: center; }
+  .screen h1 { font-size: 22px; margin: 14px 0 4px; }
+  .screen .label { margin: 0 0 18px; }
+  .screen label { text-align: left; }
+  .screen .wide { margin-top: 6px; }
+  /* Che mã khi trang bị đưa xuống nền (ảnh chụp trong trình chuyển ứng dụng) */
+  body.cover #app main { visibility: hidden; }
+
   .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: flex-end; justify-content: center; z-index: 10; }
   .sheet-bg.open { display: flex; }
   .sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto;
            border-radius: 20px 20px 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); }
   .sheet h2 { margin: 0 0 4px; font-size: 19px; }
+  .sheet h3 { margin: 22px 0 2px; font-size: 16px; }
   label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 6px; }
-  input { width: 100%; font: inherit; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+  input, textarea { width: 100%; font: inherit; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
           background: var(--bg); color: var(--ink); }
   input.big { font: 600 24px ui-monospace, Consolas, monospace; letter-spacing: 3px; text-align: center; }
   input.key { font: 600 18px ui-monospace, Consolas, monospace; letter-spacing: 1px; }
@@ -65,26 +85,90 @@
   .result { background: var(--accent-soft); border-radius: 14px; padding: 14px; margin-top: 16px; text-align: center; }
   .result .code { color: var(--accent); margin: 6px 0; }
   .ask { font-weight: 600; margin-top: 8px; min-height: 22px; }
-  #tukiem { white-space: pre-wrap; font: 13px ui-monospace, Consolas, monospace; }
+  /* Hướng dẫn cài lên màn hình chính */
+  .wrap { max-width: 560px; margin: 0 auto; padding: 0 14px; }
+  .tip { border-color: var(--accent); background: var(--accent-soft); font-size: 15px; text-align: left; }
+  .tip ol { margin: 8px 0 0; padding-left: 22px; }
+  .tip li { margin: 4px 0; }
+  .tip svg { vertical-align: -3px; }
+  #tukiem { white-space: pre-wrap; font: 13px ui-monospace, Consolas, monospace; max-width: 560px; margin: 0 auto; padding: 0 18px; }
 </style>
 </head>
 <body>
-<header>
-  <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 15v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#64748b" stroke-width="3.4"/><rect x="5" y="14" width="22" height="16" rx="3.5" fill="#2563eb"/><circle cx="16" cy="20.5" r="2" fill="#fff"/><rect x="15.2" y="21" width="1.6" height="4.5" fill="#fff"/></svg>
+
+<!-- Hướng dẫn cài lên màn hình chính (chỉ hiện khi đang mở trong trình duyệt) -->
+<div class="wrap" id="installWrap" hidden>
+  <div class="card tip">
+    <b>Cài ChainLocker lên màn hình chính</b> để mở như một ứng dụng, dùng được cả khi không có mạng.
+    <ol id="tipIOS" hidden>
+      <li>Bấm nút <b>Chia sẻ</b>
+        <svg width="17" height="20" viewBox="0 0 17 20" aria-label="Chia sẻ"><path d="M8.5 1v11M4.5 5l4-4 4 4M3 9H1.5v9.5h14V9H14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        của Safari (nếu không thấy, bấm <b>•••</b> trước).</li>
+      <li>Chọn <b>Thêm vào MH chính</b> rồi bấm <b>Thêm</b>.</li>
+      <li>Từ giờ mở ChainLocker bằng biểu tượng trên màn hình chính.</li>
+    </ol>
+    <div class="label" id="tipMove" hidden>Ứng dụng trên màn hình chính có bộ nhớ riêng, không thấy các máy đã thêm ở đây.
+      Trước khi cài: mở khóa trang này, vào <b>Cài đặt &gt; Tạo mã chuyển</b>, bấm <b>Sao chép</b>.
+      Mở ứng dụng vừa cài, chọn <b>Nhập mã chuyển</b> và dán vào.</div>
+    <div class="row">
+      <button onclick="hideInstallTip()">Để sau</button>
+      <button class="primary" id="installBtn" hidden onclick="installAndroid()">Cài ứng dụng</button>
+    </div>
+  </div>
+</div>
+
+<!-- Nhập mã PIN để mở -->
+<section class="screen" id="lockScreen" hidden>
+  <svg width="56" height="56" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 15v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#64748b" stroke-width="3.4"/><rect x="5" y="14" width="22" height="16" rx="3.5" fill="#2563eb"/><circle cx="16" cy="20.5" r="2" fill="#fff"/><rect x="15.2" y="21" width="1.6" height="4.5" fill="#fff"/></svg>
   <h1>ChainLocker</h1>
-  <button class="primary" onclick="openEdit(-1)">+ Thêm máy</button>
-</header>
-<main>
-  <div id="list"></div>
-  <p class="note">
-    <b>Mã 6 số</b> để chính bạn mở khóa, đổi mỗi 30 giây.
-    <b>Cấp mã</b> khi người khác xin dùng: họ đọc cho bạn mã yêu cầu trên máy tính, bạn chọn thời gian, đọc lại mã 8 số cho họ.
-    Mã chỉ mở đúng ứng dụng đó, đúng thời gian đó, một lần.<br><br>
-    Không cần mạng. Khóa chỉ lưu trên trình duyệt của điện thoại này, nên hãy đặt khóa màn hình cho điện thoại.
-    Giờ trên điện thoại và máy tính phải đúng (để tự động).
-  </p>
-  <div id="tukiem"></div>
-</main>
+  <div class="label">Nhập mã PIN để xem mã</div>
+  <input id="pin" class="big" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="Mã PIN"
+         onkeydown="if (event.key === 'Enter') unlock()">
+  <div class="err" id="pinErr"></div>
+  <button class="primary wide" id="pinBtn" onclick="unlock()">Mở</button>
+  <button class="link" onclick="forgotPin()">Quên mã PIN?</button>
+</section>
+
+<!-- Lần đầu (hoặc lần đầu sau khi cập nhật): đặt mã PIN -->
+<section class="screen" id="setupScreen" hidden>
+  <svg width="56" height="56" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 15v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#64748b" stroke-width="3.4"/><rect x="5" y="14" width="22" height="16" rx="3.5" fill="#2563eb"/><circle cx="16" cy="20.5" r="2" fill="#fff"/><rect x="15.2" y="21" width="1.6" height="4.5" fill="#fff"/></svg>
+  <h1>Đặt mã PIN</h1>
+  <div class="label" id="setupWhy"></div>
+  <label for="newPin1">Mã PIN mới (6 đến 12 chữ số)</label>
+  <input id="newPin1" class="big" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
+  <label for="newPin2">Nhập lại mã PIN</label>
+  <input id="newPin2" class="big" type="password" inputmode="numeric" maxlength="12" autocomplete="off"
+         onkeydown="if (event.key === 'Enter') setupPin()">
+  <div class="err" id="setupErr"></div>
+  <button class="primary wide" id="setupBtn" onclick="setupPin()">Đặt mã PIN</button>
+  <button class="link" id="setupImport" onclick="openImport()">Đã thêm máy trong Safari hoặc máy khác? Nhập mã chuyển</button>
+</section>
+
+<!-- Trang chính (chỉ hiện sau khi nhập đúng mã PIN) -->
+<div id="app" hidden>
+  <header>
+    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 15v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#64748b" stroke-width="3.4"/><rect x="5" y="14" width="22" height="16" rx="3.5" fill="#2563eb"/><circle cx="16" cy="20.5" r="2" fill="#fff"/><rect x="15.2" y="21" width="1.6" height="4.5" fill="#fff"/></svg>
+    <h1>ChainLocker</h1>
+    <button class="primary" onclick="openEdit(-1)">+ Thêm máy</button>
+  </header>
+  <main>
+    <div id="list"></div>
+    <div class="row">
+      <button onclick="lock()">Khóa ngay</button>
+      <button onclick="openSettings()">Cài đặt</button>
+    </div>
+    <p class="note">
+      <b>Mã 6 số</b> để chính bạn mở khóa, đổi mỗi 30 giây.
+      <b>Cấp mã</b> khi người khác xin dùng: họ đọc cho bạn mã yêu cầu trên máy tính, bạn chọn thời gian, đọc lại mã 8 số cho họ.
+      Mã chỉ mở đúng ứng dụng đó, đúng thời gian đó, một lần.<br><br>
+      Trang tự khóa khi bạn rời trang quá 30 giây hoặc không chạm vào 5 phút; mở lại phải nhập mã PIN.
+      Không cần mạng. Khóa của các máy chỉ lưu trên điện thoại này và đã được mã hóa bằng mã PIN.
+      Giờ trên điện thoại và máy tính phải đúng (để tự động).
+    </p>
+  </main>
+</div>
+
+<div id="tukiem"></div>
 
 <!-- Thêm / sửa máy -->
 <div class="sheet-bg" id="editBg" onclick="if (event.target === this) closeSheets()">
@@ -126,6 +210,56 @@
       <div class="code" id="gCode"></div>
       <div class="label" id="gWhat"></div>
       <button onclick="copyGrant()" id="gCopy" style="margin-top:10px">Sao chép</button>
+    </div>
+  </div>
+</div>
+
+<!-- Cài đặt -->
+<div class="sheet-bg" id="settingsBg" onclick="if (event.target === this) closeSheets()">
+  <div class="sheet">
+    <h2>Cài đặt</h2>
+
+    <h3>Đổi mã PIN</h3>
+    <label for="cOld">Mã PIN đang dùng</label>
+    <input id="cOld" class="big" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
+    <label for="cNew1">Mã PIN mới (6 đến 12 chữ số)</label>
+    <input id="cNew1" class="big" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
+    <label for="cNew2">Nhập lại mã PIN mới</label>
+    <input id="cNew2" class="big" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
+    <div class="err" id="changeErr"></div>
+    <button class="primary wide" id="changeBtn" onclick="changePin()">Đổi mã PIN</button>
+
+    <h3>Chuyển sang ứng dụng trên màn hình chính, hoặc điện thoại khác</h3>
+    <div class="label">Mã chuyển chứa các máy đã mã hóa bằng mã PIN hiện tại. Dán vào nơi mới cùng với mã PIN này.</div>
+    <div class="row"><button onclick="makeTransfer()">Tạo mã chuyển</button><button onclick="openImport()">Nhập mã chuyển</button></div>
+    <div id="xferBox" hidden>
+      <textarea id="xferOut" readonly aria-label="Mã chuyển" style="margin-top:12px"></textarea>
+      <div class="row"><button class="primary" id="xferCopy" onclick="copyTransfer()">Sao chép</button></div>
+      <div class="label">Chuyển xong thì có thể xóa dữ liệu ở đây (mục dưới) để chỉ còn một nơi giữ khóa.</div>
+    </div>
+
+    <h3>Xóa dữ liệu</h3>
+    <div class="label">Xóa mọi máy và mã PIN trên trình duyệt này. Muốn dùng lại phải ghép lại từ máy tính.</div>
+    <div class="row"><button class="danger" onclick="wipeAll(true)">Xóa hết dữ liệu trên trình duyệt này</button></div>
+
+    <div class="row"><button onclick="closeSheets()">Đóng</button></div>
+  </div>
+</div>
+
+<!-- Nhập mã chuyển -->
+<div class="sheet-bg" id="importBg" onclick="if (event.target === this) closeSheets()">
+  <div class="sheet">
+    <h2>Nhập mã chuyển</h2>
+    <div class="label">Ở nơi cũ (ví dụ Safari): mở khóa, vào <b>Cài đặt &gt; Tạo mã chuyển</b>, bấm <b>Sao chép</b>, rồi dán vào đây.</div>
+    <label for="iCode">Mã chuyển (bắt đầu bằng CHAINLOCKER1.)</label>
+    <textarea id="iCode" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <label for="iPin">Mã PIN ở nơi cũ</label>
+    <input id="iPin" class="big" type="password" inputmode="numeric" maxlength="12" autocomplete="off"
+           onkeydown="if (event.key === 'Enter') doImport()">
+    <div class="err" id="importErr"></div>
+    <div class="row">
+      <button onclick="closeSheets()">Hủy</button>
+      <button class="primary" id="importBtn" onclick="doImport()">Nhập</button>
     </div>
   </div>
 </div>
@@ -181,16 +315,224 @@ async function grant(key, challenge, d, slot) {
 
 function unixNow() { return Math.floor(Date.now() / 1000); }
 
-// ---------------- Dữ liệu ----------------
-const STORE = 'khoa-ung-dung.may'; // giữ tên cũ (trước khi đổi thành ChainLocker) để không mất các máy đã thêm
-let machines = [];
-try { machines = JSON.parse(localStorage.getItem(STORE) || '[]'); } catch (e) { machines = []; }
-function persist() { localStorage.setItem(STORE, JSON.stringify(machines)); }
+// ---------------- Kho mã hóa bằng mã PIN ----------------
+// localStorage[VAULT] = { v, salt, iter, iv, data }: data = AES-GCM(khóa từ PBKDF2(mã PIN), JSON danh sách máy).
+// Sai mã PIN thì giải mã thất bại (thẻ GCM không khớp), nên không cần lưu bản băm mã PIN riêng.
+const VAULT = 'chainlocker.kho';
+const FAILS = 'chainlocker.sai';           // { n: số lần sai liên tiếp, until: chặn tới (ms) }
+const OLD_STORE = 'khoa-ung-dung.may';     // bản cũ lưu danh sách máy KHÔNG mã hóa; chỉ đọc một lần để chuyển rồi xóa
+const PIN_ITER = 600000;
+const LOCK_AFTER_HIDDEN = 30 * 1000, LOCK_AFTER_IDLE = 5 * 60 * 1000;
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+function b64(bytes) { let s = ''; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b); return btoa(s); }
+function unb64(text) { const s = atob(text); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
+function randomBytes(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+
+async function pinKey(pin, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+async function sealVault(meta, key, list) {
+  const iv = randomBytes(12);
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(JSON.stringify(list)));
+  return { v: 1, salt: meta.salt, iter: meta.iter, iv: b64(iv), data: b64(data) };
+}
+
+async function newVault(pin, list, iter) {
+  const meta = { salt: b64(randomBytes(16)), iter: iter || PIN_ITER };
+  const key = await pinKey(pin, unb64(meta.salt), meta.iter);
+  return { vault: await sealVault(meta, key, list), key: key };
+}
+
+// Trả về { key, list }; sai mã PIN thì ném lỗi.
+async function openVault(vault, pin) {
+  const key = await pinKey(pin, unb64(vault.salt), vault.iter);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(vault.iv) }, key, unb64(vault.data));
+  return { key: key, list: JSON.parse(dec.decode(plain)) };
+}
+
+function readVault() {
+  try { const v = JSON.parse(localStorage.getItem(VAULT)); return v && v.data ? v : null; } catch (e) { return null; }
+}
+
+function readOldList() {
+  try { const l = JSON.parse(localStorage.getItem(OLD_STORE) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+}
+
+// Đang mở: danh sách máy và khóa AES chỉ nằm trong bộ nhớ; khóa trang là xóa.
+let machines = [], vaultKey = null, vaultMeta = null, unlocked = false;
+
+async function persist() {
+  const v = await sealVault(vaultMeta, vaultKey, machines);
+  localStorage.setItem(VAULT, JSON.stringify(v));
+}
+
+// ---------------- Chống dò mã PIN (giống máy tính: 5 lần sai thì chờ 30 giây, gấp đôi, tối đa 15 phút) ----------------
+function readFails() {
+  try { return JSON.parse(localStorage.getItem(FAILS)) || { n: 0, until: 0 }; } catch (e) { return { n: 0, until: 0 }; }
+}
+function recordFail() {
+  const f = readFails();
+  f.n++;
+  if (f.n % 5 === 0) f.until = Date.now() + Math.min(30000 * Math.pow(2, f.n / 5 - 1), 15 * 60000);
+  localStorage.setItem(FAILS, JSON.stringify(f));
+  return f;
+}
+function blockedSeconds() { return Math.max(0, Math.ceil((readFails().until - Date.now()) / 1000)); }
+
+function pinProblem(pin) {
+  if (!/^\d{6,12}$/.test(pin)) return 'Mã PIN gồm 6 đến 12 chữ số.';
+  if (/^(\d)\1+$/.test(pin)) return 'Đừng dùng một chữ số lặp lại.';
+  if ('01234567890123'.indexOf(pin) >= 0 || '98765432109876'.indexOf(pin) >= 0) return 'Đừng dùng dãy số liên tiếp.';
+  return '';
+}
 
 const $ = (id) => document.getElementById(id);
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 function group(code, n) { return code.slice(0, n) + ' ' + code.slice(n); }
 function durationText(m) { return m < 60 ? m + ' phút' : (m / 60).toString().replace('.', ',') + ' giờ'; }
+
+// ---------------- Các màn hình ----------------
+function show(which) {
+  $('lockScreen').hidden = which !== 'lock';
+  $('setupScreen').hidden = which !== 'setup';
+  $('app').hidden = which !== 'app';
+}
+
+function showLock() {
+  show('lock');
+  $('pin').value = '';
+  updateBlocked();
+  $('pin').focus();
+}
+
+function showSetup() {
+  const old = readOldList().length;
+  $('setupWhy').innerHTML = old
+    ? 'Từ bản này, trang cần mã PIN để ai cầm điện thoại của bạn cũng không xem được mã. <b>' + old +
+      ' máy</b> đã thêm sẽ được giữ lại và mã hóa bằng mã PIN này.'
+    : 'Ai mở trang này cũng phải nhập mã PIN mới thấy mã. Đừng dùng mã mở khóa điện thoại hay ngày sinh.';
+  $('setupImport').hidden = old > 0;
+  $('newPin1').value = $('newPin2').value = '';
+  $('setupErr').textContent = '';
+  show('setup');
+}
+
+function showApp() {
+  show('app');
+  render();
+  updateInstallTip();
+}
+
+function lock() {
+  unlocked = false;
+  machines = [];
+  vaultKey = null;
+  vaultMeta = null;
+  $('list').innerHTML = '';
+  $('gCode').textContent = '';
+  $('gResult').hidden = true;
+  $('xferOut').value = '';
+  $('xferBox').hidden = true;
+  closeSheets();
+  showLock();
+}
+
+function updateBlocked() {
+  const s = blockedSeconds();
+  $('pinBtn').disabled = s > 0;
+  if (s > 0) $('pinErr').textContent = 'Sai quá nhiều lần. Thử lại sau ' + (s >= 60 ? Math.ceil(s / 60) + ' phút' : s + ' giây') + '.';
+  else if ($('pinErr').dataset.blocked) $('pinErr').textContent = '';
+  $('pinErr').dataset.blocked = s > 0 ? '1' : '';
+}
+
+let busy = false;
+async function unlock() {
+  if (busy || blockedSeconds() > 0) return;
+  const pin = $('pin').value.trim();
+  if (!/^\d{6,12}$/.test(pin)) { $('pinErr').textContent = 'Mã PIN gồm 6 đến 12 chữ số.'; return; }
+  const vault = readVault();
+  if (!vault) { start(); return; }
+  busy = true;
+  $('pinBtn').disabled = true;
+  $('pinErr').textContent = 'Đang mở…';
+  try {
+    const r = await openVault(vault, pin);
+    localStorage.removeItem(FAILS);
+    machines = r.list; vaultKey = r.key; vaultMeta = { salt: vault.salt, iter: vault.iter }; unlocked = true;
+    $('pinErr').textContent = '';
+    lastActive = Date.now();
+    showApp();
+  } catch (e) {
+    const f = recordFail();
+    const left = 5 - (f.n % 5);
+    $('pin').value = '';
+    $('pinErr').textContent = left === 5 ? '' : 'Sai mã PIN. Còn ' + left + ' lần trước khi phải chờ.';
+    updateBlocked();
+  } finally {
+    busy = false;
+    if (blockedSeconds() === 0) $('pinBtn').disabled = false;
+  }
+}
+
+async function setupPin() {
+  if (busy) return;
+  const p1 = $('newPin1').value.trim(), p2 = $('newPin2').value.trim();
+  const problem = pinProblem(p1);
+  if (problem) { $('setupErr').textContent = problem; return; }
+  if (p1 !== p2) { $('setupErr').textContent = 'Hai lần nhập không giống nhau.'; return; }
+  busy = true;
+  $('setupBtn').disabled = true;
+  $('setupErr').textContent = 'Đang mã hóa…';
+  try {
+    const list = readOldList();
+    const r = await newVault(p1, list);
+    localStorage.setItem(VAULT, JSON.stringify(r.vault));
+    localStorage.removeItem(OLD_STORE);
+    localStorage.removeItem(FAILS);
+    machines = list; vaultKey = r.key; vaultMeta = { salt: r.vault.salt, iter: r.vault.iter }; unlocked = true;
+    $('setupErr').textContent = '';
+    lastActive = Date.now();
+    showApp();
+  } finally {
+    busy = false;
+    $('setupBtn').disabled = false;
+  }
+}
+
+function forgotPin() {
+  alert('Không có cách lấy lại mã PIN: khóa các máy được mã hóa bằng chính mã PIN đó.\n\n' +
+        'Cách làm: xóa dữ liệu trên trang này, đặt mã PIN mới, rồi ghép lại từng máy ' +
+        '(trên máy tính: nhấp chuột phải ổ khóa > Ghép điện thoại…, mở bằng mã dự phòng).');
+  wipeAll(true);
+}
+
+function wipeAll(ask) {
+  if (ask && !confirm('Xóa mọi máy và mã PIN trên trình duyệt này?\nSau đó phải ghép lại từ máy tính.')) return;
+  localStorage.removeItem(VAULT);
+  localStorage.removeItem(OLD_STORE);
+  localStorage.removeItem(FAILS);
+  lock();
+  start();
+}
+
+// ---------------- Tự khóa ----------------
+let lastActive = Date.now(), hiddenAt = 0;
+['pointerdown', 'keydown', 'touchstart'].forEach((t) => addEventListener(t, () => { lastActive = Date.now(); }, { passive: true }));
+function onHide() { hiddenAt = Date.now(); document.body.classList.add('cover'); }
+function onShow() {
+  if (unlocked && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_HIDDEN) lock();
+  hiddenAt = 0;
+  document.body.classList.remove('cover');
+  lastStep = -1;
+  tick();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) onHide(); else onShow(); });
+addEventListener('pagehide', onHide);
+addEventListener('pageshow', (e) => { if (e.persisted) onShow(); });
 
 // ---------------- Danh sách máy + mã 6 số ----------------
 function render() {
@@ -213,6 +555,9 @@ function render() {
 
 let lastStep = -1;
 async function tick() {
+  if (!$('lockScreen').hidden) updateBlocked();
+  if (!unlocked) return;
+  if (Date.now() - lastActive > LOCK_AFTER_IDLE) { lock(); return; }
   const now = Date.now() / 1000;
   const step = Math.floor(now / TOTP_STEP);
   const left = TOTP_STEP - (now % TOTP_STEP);
@@ -229,7 +574,6 @@ async function tick() {
   }
 }
 setInterval(tick, 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastStep = -1; tick(); } });
 
 // ---------------- Thêm / sửa máy ----------------
 let editing = -1;
@@ -257,7 +601,8 @@ function formatKey() {
   $('fKeyCount').textContent = raw.length ? '· đã nhập ' + raw.length + '/24' : '';
 }
 
-function saveMachine() {
+async function saveMachine() {
+  if (!unlocked) return;
   const name = $('fName').value.trim();
   const keyText = $('fKey').value.trim();
   const key = fromBase32(keyText);
@@ -266,15 +611,16 @@ function saveMachine() {
   if (!key) { $('editErr').textContent = 'Khóa không đúng. Khóa gồm 24 ký tự chữ A-Z và số 2-7.'; return; }
   const m = { name: name, key: keyText.toUpperCase().replace(/[^A-Z0-9]/g, ''), apps: apps };
   if (editing >= 0) machines[editing] = m; else machines.push(m);
-  persist();
+  await persist();
   closeSheets();
   render();
+  updateInstallTip();
 }
 
-function removeMachine() {
+async function removeMachine() {
   if (editing < 0 || !confirm('Xóa "' + machines[editing].name + '" khỏi điện thoại này?')) return;
   machines.splice(editing, 1);
-  persist();
+  await persist();
   closeSheets();
   render();
 }
@@ -313,6 +659,7 @@ function onChallenge() {
 }
 
 async function makeGrant() {
+  if (!unlocked) return;
   const c = challengeDigits();
   if (c.length !== 6) { $('grantErr').textContent = 'Mã yêu cầu gồm 6 số.'; return; }
   const key = fromBase32(machines[granting].key);
@@ -329,9 +676,158 @@ function copyGrant() {
   if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => { $('gCopy').textContent = 'Đã chép'; setTimeout(() => $('gCopy').textContent = 'Sao chép', 1500); });
 }
 
+// ---------------- Cài đặt ----------------
+function openSettings() {
+  $('cOld').value = $('cNew1').value = $('cNew2').value = '';
+  $('changeErr').textContent = '';
+  $('xferBox').hidden = true;
+  $('settingsBg').classList.add('open');
+}
+
+async function changePin() {
+  if (busy || !unlocked) return;
+  const old = $('cOld').value.trim(), p1 = $('cNew1').value.trim(), p2 = $('cNew2').value.trim();
+  const problem = pinProblem(p1);
+  if (problem) { $('changeErr').textContent = problem; return; }
+  if (p1 !== p2) { $('changeErr').textContent = 'Hai lần nhập mã PIN mới không giống nhau.'; return; }
+  if (blockedSeconds() > 0) { $('changeErr').textContent = 'Sai quá nhiều lần, hãy chờ một lúc.'; return; }
+  busy = true;
+  $('changeBtn').disabled = true;
+  $('changeErr').textContent = 'Đang kiểm tra…';
+  try {
+    try { await openVault(readVault(), old); } catch (e) {
+      recordFail();
+      $('changeErr').textContent = 'Mã PIN đang dùng không đúng.';
+      return;
+    }
+    localStorage.removeItem(FAILS);
+    const r = await newVault(p1, machines);
+    localStorage.setItem(VAULT, JSON.stringify(r.vault));
+    vaultKey = r.key; vaultMeta = { salt: r.vault.salt, iter: r.vault.iter };
+    $('cOld').value = $('cNew1').value = $('cNew2').value = '';
+    $('changeErr').textContent = '';
+    closeSheets();
+    alert('Đã đổi mã PIN.');
+  } finally {
+    busy = false;
+    $('changeBtn').disabled = false;
+  }
+}
+
+// ---------------- Mã chuyển (Safari -> ứng dụng trên màn hình chính, hoặc sang điện thoại khác) ----------------
+// Trên iPhone, ứng dụng thêm vào màn hình chính có bộ nhớ riêng, không thấy dữ liệu của Safari.
+// Mã chuyển = "CHAINLOCKER1." + base64(JSON kho mã hóa): vẫn mã hóa bằng mã PIN, nên phải nhập mã PIN mới mở được.
+const XFER_PREFIX = 'CHAINLOCKER1.';
+
+async function makeTransfer() {
+  if (!unlocked) return;
+  await persist();
+  $('xferOut').value = XFER_PREFIX + btoa(localStorage.getItem(VAULT));
+  $('xferBox').hidden = false;
+  $('xferCopy').textContent = 'Sao chép';
+}
+
+function copyTransfer() {
+  const t = $('xferOut').value;
+  const done = () => { $('xferCopy').textContent = 'Đã chép'; };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, () => { $('xferOut').select(); });
+  else $('xferOut').select();
+}
+
+function readTransfer(text) {
+  const t = String(text).replace(/\s/g, '');
+  if (t.indexOf(XFER_PREFIX) !== 0) return null;
+  try {
+    const v = JSON.parse(atob(t.slice(XFER_PREFIX.length)));
+    const ok = v && typeof v.salt === 'string' && typeof v.iv === 'string' && typeof v.data === 'string' &&
+      Number.isInteger(v.iter) && v.iter >= 1000 && v.iter <= 5000000;
+    return ok ? { v: 1, salt: v.salt, iter: v.iter, iv: v.iv, data: v.data } : null;
+  } catch (e) { return null; }
+}
+
+function openImport() {
+  $('iCode').value = $('iPin').value = '';
+  $('importErr').textContent = '';
+  closeSheets();
+  $('importBg').classList.add('open');
+}
+
+async function doImport() {
+  if (busy) return;
+  const v = readTransfer($('iCode').value);
+  if (!v) { $('importErr').textContent = 'Mã chuyển không đúng. Hãy sao chép lại đủ cả đoạn, bắt đầu bằng CHAINLOCKER1.'; return; }
+  const pin = $('iPin').value.trim();
+  if (!/^\d{6,12}$/.test(pin)) { $('importErr').textContent = 'Mã PIN gồm 6 đến 12 chữ số.'; return; }
+  const wait = blockedSeconds();
+  if (wait > 0) { $('importErr').textContent = 'Sai quá nhiều lần. Thử lại sau ' + wait + ' giây.'; return; }
+  busy = true;
+  $('importBtn').disabled = true;
+  $('importErr').textContent = 'Đang mở…';
+  try {
+    let r;
+    try { r = await openVault(v, pin); } catch (e) {
+      recordFail();
+      $('importErr').textContent = 'Sai mã PIN của nơi cũ.';
+      return;
+    }
+    localStorage.removeItem(FAILS);
+    if (unlocked) {
+      // Đang dùng: gộp các máy chưa có (so theo khóa), giữ mã PIN hiện tại.
+      const added = r.list.filter((m) => !machines.some((x) => x.key === m.key));
+      machines = machines.concat(added);
+      await persist();
+      closeSheets();
+      render();
+      alert(added.length ? 'Đã thêm ' + added.length + ' máy.' : 'Các máy trong mã chuyển đã có sẵn ở đây.');
+    } else {
+      // Chưa có gì ở đây: dùng luôn kho được chuyển sang, cùng mã PIN của nơi cũ.
+      localStorage.setItem(VAULT, JSON.stringify(v));
+      machines = r.list; vaultKey = r.key; vaultMeta = { salt: v.salt, iter: v.iter }; unlocked = true;
+      lastActive = Date.now();
+      closeSheets();
+      showApp();
+      alert('Đã chuyển ' + r.list.length + ' máy. Mã PIN giữ nguyên như ở nơi cũ.');
+    }
+    $('iCode').value = $('iPin').value = '';
+    $('importErr').textContent = '';
+  } finally {
+    busy = false;
+    $('importBtn').disabled = false;
+  }
+}
+
+// ---------------- Cài lên màn hình chính ----------------
+const TIP_HIDDEN = 'chainlocker.an-huong-dan';  // thời điểm bấm "Để sau"; hiện lại sau 7 ngày
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let installEvent = null;
+
+function updateInstallTip() {
+  const snoozed = Date.now() - Number(localStorage.getItem(TIP_HIDDEN) || 0) < 7 * 86400000;
+  const canShow = !isStandalone && !snoozed && (isIOS || installEvent);
+  $('installWrap').hidden = !canShow;
+  $('tipIOS').hidden = !isIOS;
+  $('tipMove').hidden = !isIOS || !(readVault() || readOldList().length);
+  $('installBtn').hidden = !installEvent;
+}
+
+function hideInstallTip() {
+  localStorage.setItem(TIP_HIDDEN, String(Date.now()));
+  updateInstallTip();
+}
+
+// Android / Chrome: trình duyệt tự hỏi cài.
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; updateInstallTip(); });
+async function installAndroid() {
+  if (!installEvent) return;
+  installEvent.prompt();
+  await installEvent.userChoice;
+  installEvent = null;
+  updateInstallTip();
+}
+
 function closeSheets() {
-  $('editBg').classList.remove('open');
-  $('grantBg').classList.remove('open');
+  document.querySelectorAll('.sheet-bg').forEach((el) => el.classList.remove('open'));
 }
 
 // ---------------- Tự kiểm tra (mở trang với #tu-kiem) ----------------
@@ -339,6 +835,10 @@ function closeSheets() {
 async function selfTest() {
   const rfc = new TextEncoder().encode('12345678901234567890');
   const k = fromBase32('JBSW Y3DP EHPK 3PXP JBSW Y3DP');
+  const sample = [{ name: 'Thử', key: 'JBSWY3DPEHPK3PXPJBSWY3DP', apps: ['A'] }];
+  const made = await newVault('246810', sample, 1000);
+  let wrongPin = 'mở được';
+  try { await openVault(made.vault, '246811'); } catch (e) { wrongPin = 'bị từ chối'; }
   const cases = [
     ['TOTP RFC 6238 bước 1', await totp(rfc, 1), '287082'],
     ['TOTP RFC 6238 bước 37037036', await totp(rfc, 37037036), '081804'],
@@ -347,6 +847,12 @@ async function selfTest() {
     ['Mã cấp quyền 1', await grant(k, '123452', 3, 2900000), '30028402'],
     ['Mã cấp quyền 2', await grant(k, '987650', 0, 2900001), '08098763'],
     ['Khóa gõ nhầm 0/1/8', String(fromBase32('jbsw-y3dp-ehpk-3pxp-jbsw-y3dp').length), '15'],
+    ['Kho mã hóa: đúng mã PIN', JSON.stringify((await openVault(made.vault, '246810')).list), JSON.stringify(sample)],
+    ['Kho mã hóa: sai mã PIN', wrongPin, 'bị từ chối'],
+    ['Kho không chứa khóa ở dạng đọc được', String(JSON.stringify(made.vault).indexOf('JBSW') < 0), 'true'],
+    ['Mã chuyển đọc lại được', JSON.stringify(readTransfer(XFER_PREFIX + btoa(JSON.stringify(made.vault)))), JSON.stringify(made.vault)],
+    ['Mã chuyển hỏng bị từ chối', String(readTransfer('CHAINLOCKER1.abc') === null && readTransfer('xyz') === null), 'true'],
+    ['Mã PIN yếu bị từ chối', String([pinProblem('123456'), pinProblem('000000'), pinProblem('12345')].every(Boolean)), 'true'],
   ];
   let ok = 0;
   $('tukiem').textContent = cases.map((c) => { const pass = c[1] === c[2]; if (pass) ok++;
@@ -354,10 +860,19 @@ async function selfTest() {
     '\n' + (ok === cases.length ? 'TẤT CẢ ĐẠT' : 'CÓ LỖI');
 }
 
+// ---------------- Bắt đầu ----------------
+function start() {
+  if (readVault()) showLock(); else showSetup();
+  updateInstallTip();
+}
+
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+
 if (!window.crypto || !crypto.subtle) {
+  show('app');
   $('list').innerHTML = '<div class="empty">Trình duyệt này không tạo được mã (cần mở trang qua https).</div>';
 } else {
-  render();
+  start();
   if (location.hash === '#tu-kiem') selfTest();
 }
 </script>
