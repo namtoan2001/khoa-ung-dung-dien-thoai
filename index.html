@@ -57,6 +57,7 @@
   input { width: 100%; font: inherit; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
           background: var(--bg); color: var(--ink); }
   input.big { font: 600 24px ui-monospace, Consolas, monospace; letter-spacing: 3px; text-align: center; }
+  input.key { font: 600 18px ui-monospace, Consolas, monospace; letter-spacing: 1px; }
   .err { color: var(--danger); font-size: 14px; min-height: 20px; margin-top: 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chips button { padding: 8px 12px; border-radius: 999px; font-size: 15px; }
@@ -92,8 +93,8 @@
     <div class="label">Trên máy tính: nhấp chuột phải ổ khóa &gt; <b>Ghép điện thoại…</b>, rồi chép thông tin hiện ra vào đây.</div>
     <label for="fName">Tên máy (bạn tự đặt)</label>
     <input id="fName" placeholder="Ví dụ: Máy công ty" autocomplete="off">
-    <label for="fKey">Khóa (24 ký tự)</label>
-    <input id="fKey" placeholder="ABCD EFGH IJKL MNOP QRST UVWX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <label for="fKey">Khóa (24 ký tự) <span id="fKeyCount"></span></label>
+    <input id="fKey" class="key" placeholder="ABCD EFGH IJKL MNOP QRST UVWX" autocomplete="off" autocapitalize="characters" spellcheck="false" oninput="formatKey()">
     <label for="fApps">Ứng dụng, cách nhau bằng dấu phẩy, đúng thứ tự như trên máy</label>
     <input id="fApps" value="ChatGPT, Claude, Google Chrome" autocomplete="off">
     <div class="err" id="editErr"></div>
@@ -238,11 +239,22 @@ function openEdit(i) {
   $('editTitle').textContent = m ? 'Sửa máy' : 'Thêm máy';
   $('fName').value = m ? m.name : '';
   $('fKey').value = m ? m.key : '';
+  formatKey();
   $('fApps').value = m ? m.apps.join(', ') : 'ChatGPT, Claude, Google Chrome';
   $('delBtn').hidden = !m;
   $('editErr').textContent = '';
   $('editBg').classList.add('open');
   if (!m) $('fName').focus();
+}
+
+// Khi gõ khóa: viết hoa, bỏ ký tự thừa, tự chia nhóm 4 ký tự (giống trên máy tính) để dễ dò lại.
+function formatKey() {
+  const el = $('fKey');
+  const atEnd = el.selectionStart === el.value.length;
+  const raw = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
+  el.value = raw.replace(/(.{4})(?=.)/g, '$1 ');
+  if (atEnd) el.setSelectionRange(el.value.length, el.value.length);
+  $('fKeyCount').textContent = raw.length ? '· đã nhập ' + raw.length + '/24' : '';
 }
 
 function saveMachine() {
