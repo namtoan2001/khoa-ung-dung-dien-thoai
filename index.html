@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<!--
+  Khóa Ứng Dụng - trang điều khiển trên điện thoại của chủ máy.
+  Một file duy nhất, không máy chủ, không gửi gì đi đâu: khóa ghép lưu trong trình duyệt (localStorage).
+  Cách tính mã phải giống hệt src/Otp.cs. Mở trang với #tu-kiem ở cuối địa chỉ để tự kiểm tra.
+-->
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Khóa Ứng Dụng">
+<title>Khóa Ứng Dụng</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 15v-4a6 6 0 0 1 12 0v4' fill='none' stroke='%2364748b' stroke-width='3.4'/%3E%3Crect x='5' y='14' width='22' height='16' rx='3.5' fill='%232563eb'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f3f4f6; --card: #fff; --ink: #111827; --muted: #4b5563; --line: #e5e7eb;
+    --accent: #2563eb; --accent-soft: #eff6ff; --danger: #b91c1c; --ok: #15803d;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0f17; --card: #151b26; --ink: #f3f4f6; --muted: #9ca3af; --line: #273042;
+            --accent: #60a5fa; --accent-soft: #14213a; --danger: #f87171; --ok: #4ade80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         padding: env(safe-area-inset-top) 0 calc(24px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; gap: 10px; padding: 18px 18px 6px; max-width: 560px; margin: 0 auto; }
+  header h1 { font-size: 21px; margin: 0; flex: 1; }
+  main { max-width: 560px; margin: 0 auto; padding: 0 14px; }
+  button { font: inherit; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
+           color: var(--ink); padding: 11px 16px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: .45; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 12px 0; }
+  .name { font-weight: 600; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
+  .name button { padding: 6px 12px; font-size: 14px; }
+  .label { color: var(--muted); font-size: 14px; margin-top: 10px; }
+  .code { font: 700 40px/1.1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: 3px; margin: 4px 0 8px; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); transition: width 1s linear; }
+  .row { display: flex; gap: 10px; margin-top: 14px; }
+  .row > button { flex: 1; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 12px; }
+  .note { color: var(--muted); font-size: 13px; margin: 18px 4px; }
+
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: flex-end; justify-content: center; z-index: 10; }
+  .sheet-bg.open { display: flex; }
+  .sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto;
+           border-radius: 20px 20px 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); }
+  .sheet h2 { margin: 0 0 4px; font-size: 19px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 6px; }
+  input { width: 100%; font: inherit; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+          background: var(--bg); color: var(--ink); }
+  input.big { font: 600 24px ui-monospace, Consolas, monospace; letter-spacing: 3px; text-align: center; }
+  .err { color: var(--danger); font-size: 14px; min-height: 20px; margin-top: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { padding: 8px 12px; border-radius: 999px; font-size: 15px; }
+  .chips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .result { background: var(--accent-soft); border-radius: 14px; padding: 14px; margin-top: 16px; text-align: center; }
+  .result .code { color: var(--accent); margin: 6px 0; }
+  .ask { font-weight: 600; margin-top: 8px; min-height: 22px; }
+  #tukiem { white-space: pre-wrap; font: 13px ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 15v-4a6 6 0 0 1 12 0v4" fill="none" stroke="#64748b" stroke-width="3.4"/><rect x="5" y="14" width="22" height="16" rx="3.5" fill="#2563eb"/><circle cx="16" cy="20.5" r="2" fill="#fff"/><rect x="15.2" y="21" width="1.6" height="4.5" fill="#fff"/></svg>
+  <h1>Khóa Ứng Dụng</h1>
+  <button class="primary" onclick="openEdit(-1)">+ Thêm máy</button>
+</header>
+<main>
+  <div id="list"></div>
+  <p class="note">
+    <b>Mã 6 số</b> để chính bạn mở khóa, đổi mỗi 30 giây.
+    <b>Cấp mã</b> khi người khác xin dùng: họ đọc cho bạn mã yêu cầu trên máy tính, bạn chọn thời gian, đọc lại mã 8 số cho họ.
+    Mã chỉ mở đúng ứng dụng đó, đúng thời gian đó, một lần.<br><br>
+    Không cần mạng. Khóa chỉ lưu trên trình duyệt của điện thoại này, nên hãy đặt khóa màn hình cho điện thoại.
+    Giờ trên điện thoại và máy tính phải đúng (để tự động).
+  </p>
+  <div id="tukiem"></div>
+</main>
+
+<!-- Thêm / sửa máy -->
+<div class="sheet-bg" id="editBg" onclick="if (event.target === this) closeSheets()">
+  <div class="sheet">
+    <h2 id="editTitle">Thêm máy</h2>
+    <div class="label">Trên máy tính: nhấp chuột phải ổ khóa &gt; <b>Ghép điện thoại…</b>, rồi chép thông tin hiện ra vào đây.</div>
+    <label for="fName">Tên máy (bạn tự đặt)</label>
+    <input id="fName" placeholder="Ví dụ: Máy công ty" autocomplete="off">
+    <label for="fKey">Khóa (24 ký tự)</label>
+    <input id="fKey" placeholder="ABCD EFGH IJKL MNOP QRST UVWX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <label for="fApps">Ứng dụng, cách nhau bằng dấu phẩy, đúng thứ tự như trên máy</label>
+    <input id="fApps" value="ChatGPT, Claude, Google Chrome" autocomplete="off">
+    <div class="err" id="editErr"></div>
+    <div class="row">
+      <button id="delBtn" class="danger" onclick="removeMachine()">Xóa máy</button>
+      <button onclick="closeSheets()">Hủy</button>
+      <button class="primary" onclick="saveMachine()">Lưu</button>
+    </div>
+  </div>
+</div>
+
+<!-- Cấp mã -->
+<div class="sheet-bg" id="grantBg" onclick="if (event.target === this) closeSheets()">
+  <div class="sheet">
+    <h2>Cấp mã cho người khác</h2>
+    <div class="label" id="grantMachine"></div>
+    <label for="gChallenge">Mã yêu cầu (6 số, hiện trên máy tính)</label>
+    <input id="gChallenge" class="big" inputmode="numeric" maxlength="7" autocomplete="off" oninput="onChallenge()">
+    <div class="ask" id="gAsk"></div>
+    <label>Cho dùng trong</label>
+    <div class="chips" id="gChips"></div>
+    <div class="err" id="grantErr"></div>
+    <div class="row">
+      <button onclick="closeSheets()">Đóng</button>
+      <button class="primary" id="gMake" onclick="makeGrant()">Tạo mã</button>
+    </div>
+    <div class="result" id="gResult" hidden>
+      <div class="label">Đọc mã này cho người đang ngồi ở máy:</div>
+      <div class="code" id="gCode"></div>
+      <div class="label" id="gWhat"></div>
+      <button onclick="copyGrant()" id="gCopy" style="margin-top:10px">Sao chép</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ---------------- Cách tính mã: phải giống hệt src/Otp.cs ----------------
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const TOTP_STEP = 30, GRANT_SLOT = 600;
+const GRANT_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120, 240];
+
+function fromBase32(text) {
+  let clean = '';
+  for (const ch0 of String(text).toUpperCase()) {
+    if (ch0 === ' ' || ch0 === '-' || ch0 === '=') continue;
+    const ch = ch0 === '0' ? 'O' : ch0 === '1' ? 'I' : ch0 === '8' ? 'B' : ch0;
+    if (B32.indexOf(ch) < 0) return null;
+    clean += ch;
+  }
+  if (clean.length < 16) return null;
+  const out = [];
+  let buffer = 0, bits = 0;
+  for (const ch of clean) {
+    buffer = ((buffer << 5) | B32.indexOf(ch)) & 0xffff;
+    bits += 5;
+    if (bits >= 8) { out.push((buffer >> (bits - 8)) & 255); bits -= 8; }
+  }
+  return new Uint8Array(out);
+}
+
+async function hmac(hash, key, data) {
+  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: hash }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, data));
+}
+
+function truncate(mac, digits) {
+  const o = mac[mac.length - 1] & 15;
+  const bin = ((mac[o] & 127) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3];
+  return String(bin % Math.pow(10, digits)).padStart(digits, '0');
+}
+
+async function totp(key, step) {
+  const c = new Uint8Array(8);
+  let s = step;
+  for (let i = 7; i >= 0; i--) { c[i] = s % 256; s = Math.floor(s / 256); }
+  return truncate(await hmac('SHA-1', key, c), 6);
+}
+
+async function grant(key, challenge, d, slot) {
+  const msg = new TextEncoder().encode('KUD-GRANT|' + challenge + '|' + d + '|' + slot);
+  return String(d) + truncate(await hmac('SHA-256', key, msg), 7);
+}
+
+function unixNow() { return Math.floor(Date.now() / 1000); }
+
+// ---------------- Dữ liệu ----------------
+const STORE = 'khoa-ung-dung.may';
+let machines = [];
+try { machines = JSON.parse(localStorage.getItem(STORE) || '[]'); } catch (e) { machines = []; }
+function persist() { localStorage.setItem(STORE, JSON.stringify(machines)); }
+
+const $ = (id) => document.getElementById(id);
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+function group(code, n) { return code.slice(0, n) + ' ' + code.slice(n); }
+function durationText(m) { return m < 60 ? m + ' phút' : (m / 60).toString().replace('.', ',') + ' giờ'; }
+
+// ---------------- Danh sách máy + mã 6 số ----------------
+function render() {
+  const list = $('list');
+  if (!machines.length) {
+    list.innerHTML = '<div class="empty">Chưa có máy nào.<br>Bấm <b>+ Thêm máy</b> để ghép máy tính đầu tiên.</div>';
+    return;
+  }
+  list.innerHTML = machines.map((m, i) =>
+    '<div class="card">' +
+      '<div class="name"><span>' + esc(m.name) + '</span><button onclick="openEdit(' + i + ')">Sửa</button></div>' +
+      '<div class="label">Mã của bạn</div>' +
+      '<div class="code" id="code' + i + '">--- ---</div>' +
+      '<div class="bar"><div id="bar' + i + '"></div></div>' +
+      '<div class="row"><button class="primary" onclick="openGrant(' + i + ')">Cấp mã cho người khác</button></div>' +
+    '</div>').join('');
+  lastStep = -1;
+  tick();
+}
+
+let lastStep = -1;
+async function tick() {
+  const now = Date.now() / 1000;
+  const step = Math.floor(now / TOTP_STEP);
+  const left = TOTP_STEP - (now % TOTP_STEP);
+  for (let i = 0; i < machines.length; i++) {
+    const bar = $('bar' + i);
+    if (bar) bar.style.width = (left / TOTP_STEP * 100) + '%';
+  }
+  if (step === lastStep) return;
+  lastStep = step;
+  for (let i = 0; i < machines.length; i++) {
+    const key = fromBase32(machines[i].key);
+    const el = $('code' + i);
+    if (el && key) el.textContent = group(await totp(key, step), 3);
+  }
+}
+setInterval(tick, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastStep = -1; tick(); } });
+
+// ---------------- Thêm / sửa máy ----------------
+let editing = -1;
+function openEdit(i) {
+  editing = i;
+  const m = i >= 0 ? machines[i] : null;
+  $('editTitle').textContent = m ? 'Sửa máy' : 'Thêm máy';
+  $('fName').value = m ? m.name : '';
+  $('fKey').value = m ? m.key : '';
+  $('fApps').value = m ? m.apps.join(', ') : 'ChatGPT, Claude, Google Chrome';
+  $('delBtn').hidden = !m;
+  $('editErr').textContent = '';
+  $('editBg').classList.add('open');
+  if (!m) $('fName').focus();
+}
+
+function saveMachine() {
+  const name = $('fName').value.trim();
+  const keyText = $('fKey').value.trim();
+  const key = fromBase32(keyText);
+  const apps = $('fApps').value.split(',').map((s) => s.trim()).filter(Boolean);
+  if (!name) { $('editErr').textContent = 'Hãy đặt tên cho máy.'; return; }
+  if (!key) { $('editErr').textContent = 'Khóa không đúng. Khóa gồm 24 ký tự chữ A-Z và số 2-7.'; return; }
+  const m = { name: name, key: keyText.toUpperCase().replace(/[^A-Z0-9]/g, ''), apps: apps };
+  if (editing >= 0) machines[editing] = m; else machines.push(m);
+  persist();
+  closeSheets();
+  render();
+}
+
+function removeMachine() {
+  if (editing < 0 || !confirm('Xóa "' + machines[editing].name + '" khỏi điện thoại này?')) return;
+  machines.splice(editing, 1);
+  persist();
+  closeSheets();
+  render();
+}
+
+// ---------------- Cấp mã 8 số ----------------
+let granting = -1, chosen = 1;
+function openGrant(i) {
+  granting = i;
+  $('grantMachine').textContent = 'Máy: ' + machines[i].name;
+  $('gChallenge').value = '';
+  $('gAsk').textContent = '';
+  $('grantErr').textContent = '';
+  $('gResult').hidden = true;
+  chosen = 1;
+  renderChips();
+  $('grantBg').classList.add('open');
+  $('gChallenge').focus();
+}
+
+function renderChips() {
+  $('gChips').innerHTML = GRANT_MINUTES.map((m, d) =>
+    '<button class="' + (d === chosen ? 'on' : '') + '" onclick="chosen=' + d + ';renderChips();$(\'gResult\').hidden=true">' +
+    durationText(m) + '</button>').join('');
+}
+
+function challengeDigits() { return $('gChallenge').value.replace(/\D/g, ''); }
+
+function onChallenge() {
+  const c = challengeDigits();
+  $('gResult').hidden = true;
+  $('grantErr').textContent = '';
+  if (c.length !== 6) { $('gAsk').textContent = ''; return; }
+  const idx = Number(c[5]);
+  const apps = machines[granting].apps;
+  $('gAsk').textContent = 'Xin mở: ' + (apps[idx] || ('ứng dụng số ' + (idx + 1) + ' trong danh sách'));
+}
+
+async function makeGrant() {
+  const c = challengeDigits();
+  if (c.length !== 6) { $('grantErr').textContent = 'Mã yêu cầu gồm 6 số.'; return; }
+  const key = fromBase32(machines[granting].key);
+  const code = await grant(key, c, chosen, Math.floor(unixNow() / GRANT_SLOT));
+  const idx = Number(c[5]);
+  $('gCode').textContent = group(code, 4);
+  $('gWhat').textContent = 'Mở ' + (machines[granting].apps[idx] || 'ứng dụng số ' + (idx + 1)) + ' trong ' +
+    durationText(GRANT_MINUTES[chosen]) + '. Phải nhập trong vòng 10 phút.';
+  $('gResult').hidden = false;
+}
+
+function copyGrant() {
+  const t = $('gCode').textContent.replace(/\s/g, '');
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => { $('gCopy').textContent = 'Đã chép'; setTimeout(() => $('gCopy').textContent = 'Sao chép', 1500); });
+}
+
+function closeSheets() {
+  $('editBg').classList.remove('open');
+  $('grantBg').classList.remove('open');
+}
+
+// ---------------- Tự kiểm tra (mở trang với #tu-kiem) ----------------
+// Các số mẫu này cũng nằm trong tests/kiem-thu-ma.ps1 (tính bằng src/Otp.cs).
+async function selfTest() {
+  const rfc = new TextEncoder().encode('12345678901234567890');
+  const k = fromBase32('JBSW Y3DP EHPK 3PXP JBSW Y3DP');
+  const cases = [
+    ['TOTP RFC 6238 bước 1', await totp(rfc, 1), '287082'],
+    ['TOTP RFC 6238 bước 37037036', await totp(rfc, 37037036), '081804'],
+    ['TOTP RFC 6238 bước 41152263', await totp(rfc, 41152263), '005924'],
+    ['TOTP khóa mẫu', await totp(k, 56666666), '150598'],
+    ['Mã cấp quyền 1', await grant(k, '123452', 3, 2900000), '30028402'],
+    ['Mã cấp quyền 2', await grant(k, '987650', 0, 2900001), '08098763'],
+    ['Khóa gõ nhầm 0/1/8', String(fromBase32('jbsw-y3dp-ehpk-3pxp-jbsw-y3dp').length), '15'],
+  ];
+  let ok = 0;
+  $('tukiem').textContent = cases.map((c) => { const pass = c[1] === c[2]; if (pass) ok++;
+    return (pass ? 'ĐẠT  ' : 'LỖI  ') + c[0] + ': ' + c[1] + (pass ? '' : ' (đúng ra: ' + c[2] + ')'); }).join('\n') +
+    '\n' + (ok === cases.length ? 'TẤT CẢ ĐẠT' : 'CÓ LỖI');
+}
+
+if (!window.crypto || !crypto.subtle) {
+  $('list').innerHTML = '<div class="empty">Trình duyệt này không tạo được mã (cần mở trang qua https).</div>';
+} else {
+  render();
+  if (location.hash === '#tu-kiem') selfTest();
+}
+</script>
+</body>
+</html>
